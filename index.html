@@ -2,32 +2,62 @@
 <html lang="fi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2447">
 <title>Juoksukeli</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600&family=Barlow+Condensed:ital,wght@0,600;1,800&display=swap">
 <style>
-:root{color-scheme:light dark}
-body{font-family:system-ui,sans-serif;max-width:28rem;margin:auto;padding:1rem;text-align:center}
-#temp{font-size:4rem;font-weight:800}
-.card{white-space:pre-line;font-size:1.25rem;border:2px solid #8886;border-radius:1rem;padding:1rem .5rem;margin:.75rem 0}
-.card:empty{display:none}
-small{opacity:.7}
-#verdict,#best{font-weight:800}
-#verdict{font-size:1.8rem;border:0}
-.g{background:#1b7f3b;color:#fff}.y{background:#ffd60a;color:#000}.r{background:#c62828;color:#fff}
+:root{color-scheme:dark;--ice:#eef6ff;--mute:#9db4d3;--line:#ffffff1f;--c:#38e08b}
+*{box-sizing:border-box;margin:0}
+html{background:#061326}
+body{font:500 1rem Barlow,system-ui,sans-serif;color:var(--ice);max-width:28rem;margin:auto;min-height:100vh;
+padding:calc(env(safe-area-inset-top) + 1rem) 1.1rem 2rem;background:linear-gradient(#14427a,#0b2447 30%,#061326 70%)}
+h1{font-size:1rem;font-weight:600;color:var(--mute)}
+#temp{font:italic 800 8.5rem/1 "Barlow Condensed",system-ui;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#sky{font-size:1.15rem}
+#verdict{margin:.9rem 0;padding:.8rem 1rem;border-radius:.4rem 1.4rem;background:var(--c);color:#04101f;
+font:italic 800 1.7rem/1.1 "Barlow Condensed",system-ui;white-space:pre-line}
+#verdict:empty{display:none}
+.g{--c:#38e08b}.y{--c:#ffc44d}.r{--c:#ff7a7e}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid var(--line);padding:.7rem 0}
+.stats div+div{border-left:1px solid var(--line);padding-left:.8rem}
+b{display:block;font:600 2rem/1.1 "Barlow Condensed",system-ui;font-variant-numeric:tabular-nums}
+span,small{color:var(--mute);font-size:.85rem}
+#light{white-space:pre-line;margin:1rem 0 .4rem}
+#bar{height:10px;border-radius:5px;position:relative;background:#ffffff1a}
+#now{position:absolute;top:-4px;width:4px;height:18px;margin-left:-2px;background:#fff;border-radius:2px}
+.hours{display:flex;justify-content:space-between}
+#rain,#slip{margin-top:.8rem}
+#slip{color:#ffc44d}
+h2{font:italic 800 1.5rem "Barlow Condensed",system-ui;margin:1.5rem 0 .3rem}
+.day{display:grid;grid-template-columns:5.5rem 1fr auto;align-items:center;gap:.5rem;padding:.65rem 0;border-top:1px solid var(--line)}
+.day b{font-size:1.7rem}
+.day small:last-child{text-align:right}
+footer{margin-top:1.5rem;display:grid;gap:.3rem}
 </style>
 </head>
 <body>
-<h1>🏃 Juoksukeli Hirvensalo</h1>
-<div class="card" id="verdict"></div>
+<h1>Juoksukeli Hirvensalossa</h1>
 <div id="temp">…</div>
-<div class="card" id="now"></div>
-<div class="card" id="light"></div>
-<div class="card" id="rain"></div>
-<div class="card" id="slip"></div>
-<div class="card" id="best"></div>
-<p><small id="info"></small></p>
-<p><small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small></p>
-<p><small>Juoksu, versio 3 (29.12.2026)</small></p>
+<div id="sky"></div>
+<div id="verdict"></div>
+<div class="stats">
+<div><b id="feel">–</b><span>tuntuu kuin</span></div>
+<div><b id="wind">–</b><span>tuuli m/s</span></div>
+<div><b id="gust">–</b><span>puuskat m/s</span></div>
+</div>
+<div id="light"></div>
+<div id="bar"><i id="now"></i></div>
+<div class="hours"><small>0</small><small>6</small><small>12</small><small>18</small><small>24</small></div>
+<div id="rain"></div>
+<div id="slip"></div>
+<h2>Parhaat lenkki-ikkunat</h2>
+<div id="best"></div>
+<footer>
+<small id="info"></small>
+<small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small>
+<small>Juoksu, versio 4 (29.12.2026)</small>
+</footer>
 <script>
 const LAT = 60.41, LON = 22.21;
 const $ = id => document.getElementById(id);
@@ -59,16 +89,23 @@ const describe = w => w >= 95 ? "⛈️ Ukkosta" : (w >= 71 && w <= 77) || w ===
   : w >= 51 ? "🌧️ Sadetta" : w >= 45 ? "🌫️ Sumua" : w >= 3 ? "☁️ Pilvistä" : w >= 1 ? "⛅ Puolipilvistä" : "☀️ Selkeää";
 async function update() {
   $("light").textContent = light();
+  // Päivänvalopalkki: tämän vuorokauden valoisa osuus
+  const midnight = new Date().setHours(0, 0, 0, 0);
+  const stops = [...Array(97)].map((_, q) =>
+    (sun(midnight + q * 900000) > -6 ? "#ffc44d " : "#ffffff1a ") + (q / 0.96).toFixed(1) + "%");
+  $("bar").style.background = "linear-gradient(90deg," + stops.join(",") + ")";
+  $("now").style.left = (Date.now() - midnight) / 864000 + "%";
   try {
     const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON +
       "&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
       "&hourly=precipitation,temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,apparent_temperature&past_hours=6&forecast_hours=73&wind_speed_unit=ms&timeformat=unixtime");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const d = await res.json(), c = d.current, h = d.hourly, now = Date.now() / 1000;
-    $("temp").textContent = Math.round(c.temperature_2m) + " °C";
-    $("now").textContent = "Tuntuu kuin " + Math.round(c.apparent_temperature) + " °C\n" +
-      describe(c.weather_code) + "\n💨 " + Math.round(c.wind_speed_10m) + " m/s, puuskissa " +
-      Math.round(c.wind_gusts_10m) + " m/s";
+    $("temp").textContent = Math.round(c.temperature_2m) + "°";
+    $("sky").textContent = describe(c.weather_code);
+    $("feel").textContent = Math.round(c.apparent_temperature) + "°";
+    $("wind").textContent = Math.round(c.wind_speed_10m);
+    $("gust").textContent = Math.round(c.wind_gusts_10m);
     // Tuntiarvon sademäärä kertyy kellonaikaa edeltävältä tunnilta
     const i = h.time.findIndex((t, i) => t > now && t - 3600 < now + 43200 && h.precipitation[i] >= 0.1);
     $("rain").textContent = c.precipitation > 0 || c.weather_code >= 51 ? "☔ Sataa nyt"
@@ -91,7 +128,7 @@ async function update() {
       : rainAt !== null && rainAt < now + 10800 ? ["⏱️ Mene nyt! Sade alkaa noin klo " + clock(Math.max(rainAt, now) * 1000), "y"]
       : ["✅ Hyvä keli, mene!", "g"];
     $("verdict").textContent = text + (sun(Date.now()) > -6 ? "" : "\nOta heijastin ja valo");
-    $("verdict").className = "card " + cls;
+    $("verdict").className = cls;
     // Paras tunti: pouta, klo 6–22, valoisa ensin ja sitten vähiten tuulta
     const slots = h.time.map((end, k) => {
       const start = end - 3600, hour = new Date(start * 1000).getHours();
@@ -102,17 +139,17 @@ async function update() {
       return ok ? {start, end, lit, k, score: (lit ? 0 : 1000) + h.wind_speed_10m[k] + h.wind_gusts_10m[k] / 2} : null;
     }).filter(Boolean).sort((a, b) => a.score - b.score);
     // Kolme päivää: paras tunti kullekin (slots on jo paremmuusjärjestyksessä)
-    const lines = [0, 1, 2].map(n => {
+    $("best").innerHTML = [0, 1, 2].map(n => {
       const date = new Date();
       date.setDate(date.getDate() + n);
       const name = n === 0 ? "Tänään" : n === 1 ? "Huomenna"
-        : date.toLocaleDateString("fi-FI", {weekday: "long", day: "numeric", month: "numeric"});
+        : ["Sunnuntai", "Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai"][date.getDay()];
       const b = slots.find(x => new Date(x.start * 1000).toDateString() === date.toDateString());
-      return name + "\n" + (b ? "klo " + clock(b.start * 1000) + "–" + clock(b.end * 1000) + (b.lit ? " · valoisaa" : " · pimeää") +
-        "\n" + Math.round(h.temperature_2m[b.k]) + " °C, tuuli " + Math.round(h.wind_speed_10m[b.k]) + " m/s"
-        : "ei sopivaa poutatuntia");
-    });
-    $("best").textContent = "⭐ Parhaat lenkki-ikkunat\n\n" + lines.join("\n\n");
+      return '<div class="day"><span>' + name + "</span>" + (b
+        ? "<div><b>" + clock(b.start * 1000) + "–" + clock(b.end * 1000) + "</b><small>" + (b.lit ? "☀️ valoisaa" : "🌙 pimeää") +
+          "</small></div><small>" + Math.round(h.temperature_2m[b.k]) + " °C<br>" + Math.round(h.wind_speed_10m[b.k]) + " m/s</small>"
+        : "<small>ei sopivaa poutatuntia</small>") + "</div>";
+    }).join("");
     $("info").textContent = "Päivitetty " + clock(Date.now());
   } catch (e) {
     $("info").textContent = "Säätietoja ei saatu: " + e.message;
