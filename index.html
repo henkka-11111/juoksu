@@ -11,10 +11,15 @@ body{font-family:system-ui,sans-serif;max-width:28rem;margin:auto;padding:1rem;t
 .card{white-space:pre-line;font-size:1.25rem;border:2px solid #8886;border-radius:1rem;padding:1rem .5rem;margin:.75rem 0}
 .card:empty{display:none}
 small{opacity:.7}
+#verdict,#best{font-weight:800}
+#verdict{font-size:1.8rem;border:0}
+.g{background:#1b7f3b;color:#fff}.y{background:#ffd60a;color:#000}.r{background:#c62828;color:#fff}
 </style>
 </head>
 <body>
 <h1>🏃 Juoksukeli Hirvensalo</h1>
+<div class="card" id="verdict"></div>
+<div class="card" id="best"></div>
 <div id="temp">…</div>
 <div class="card" id="now"></div>
 <div class="card" id="light"></div>
@@ -56,7 +61,7 @@ async function update() {
   try {
     const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON +
       "&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
-      "&hourly=precipitation,temperature_2m&past_hours=6&forecast_hours=13&wind_speed_unit=ms&timeformat=unixtime");
+      "&hourly=precipitation,temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,apparent_temperature&past_hours=6&forecast_hours=25&wind_speed_unit=ms&timeformat=unixtime");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const d = await res.json(), c = d.current, h = d.hourly, now = Date.now() / 1000;
     $("temp").textContent = Math.round(c.temperature_2m) + " °C";
@@ -64,7 +69,7 @@ async function update() {
       describe(c.weather_code) + "\n💨 " + Math.round(c.wind_speed_10m) + " m/s, puuskissa " +
       Math.round(c.wind_gusts_10m) + " m/s";
     // Tuntiarvon sademäärä kertyy kellonaikaa edeltävältä tunnilta
-    const i = h.time.findIndex((t, i) => t > now && h.precipitation[i] >= 0.1);
+    const i = h.time.findIndex((t, i) => t > now && t - 3600 < now + 43200 && h.precipitation[i] >= 0.1);
     $("rain").textContent = c.precipitation > 0 || c.weather_code >= 51 ? "☔ Sataa nyt"
       : i < 0 ? "🌂 Ei sadetta lähimpään 12 tuntiin"
       : "☔ Sadetta noin klo " + clock(Math.max(h.time[i] - 3600, now) * 1000) + " alkaen";
@@ -73,6 +78,33 @@ async function update() {
     const cold = c.temperature_2m <= 1 && c.temperature_2m >= -8;
     const thaw = past.some(i => h.temperature_2m[i] > 0) && c.temperature_2m <= 0;
     $("slip").textContent = thaw || (cold && wet) ? "⚠️ Voi olla liukasta: harkitse nastakenkiä" : "";
+    const raining = c.precipitation > 0 || c.weather_code >= 51;
+    const icy = w => [56, 57, 66, 67].includes(w);
+    const rainAt = i < 0 ? null : h.time[i] - 3600;
+    const [text, cls] = c.weather_code >= 95 ? ["⛈️ Ukkosta, odota hetki", "r"]
+      : icy(c.weather_code) ? ["🧊 Jäätävää sadetta, jätä nyt väliin", "r"]
+      : c.wind_gusts_10m >= 17 ? ["💨 Kovia puuskia, vältä metsää", "r"]
+      : c.apparent_temperature <= -20 ? ["🥶 Kova pakkanen, harkitse sisätreeniä", "r"]
+      : $("slip").textContent ? ["👟 Mene, mutta varo liukkautta", "y"]
+      : raining ? ["🌧️ Märkä keli, mutta mene silti!", "y"]
+      : rainAt !== null && rainAt < now + 10800 ? ["⏱️ Mene nyt! Sade alkaa noin klo " + clock(Math.max(rainAt, now) * 1000), "y"]
+      : ["✅ Hyvä keli, mene!", "g"];
+    $("verdict").textContent = text + (sun(Date.now()) > -6 ? "" : "\nOta heijastin ja valo");
+    $("verdict").className = "card " + cls;
+    // Paras tunti: pouta, klo 6–22, valoisa ensin ja sitten vähiten tuulta
+    const slots = h.time.map((end, k) => {
+      const start = end - 3600, hour = new Date(start * 1000).getHours();
+      const lit = sun(start * 1000) > -6 && sun(end * 1000) > -6;
+      const ok = start >= now && start < now + 86400 && hour >= 6 && hour < 22 &&
+        h.precipitation[k] < 0.1 && h.weather_code[k] < 95 && !icy(h.weather_code[k]) &&
+        h.wind_gusts_10m[k] < 17 && h.apparent_temperature[k] > -20;
+      return ok ? {start, end, lit, k, score: (lit ? 0 : 1000) + h.wind_speed_10m[k] + h.wind_gusts_10m[k] / 2} : null;
+    }).filter(Boolean).sort((a, b) => a.score - b.score);
+    const b = slots[0];
+    const day = t => new Date(t * 1000).getDate() === new Date().getDate() ? "tänään" : "huomenna";
+    $("best").textContent = b ? "⭐ Paras lenkki-ikkuna\n" + day(b.start) + " klo " + clock(b.start * 1000) + "–" + clock(b.end * 1000) +
+      "\n" + (b.lit ? "valoisaa" : "pimeää") + ", poutaa, " + Math.round(h.temperature_2m[b.k]) + " °C, tuuli " +
+      Math.round(h.wind_speed_10m[b.k]) + " m/s" : "Ei selvää poutaikkunaa lähimmän vuorokauden aikana";
     $("info").textContent = "Päivitetty " + clock(Date.now());
   } catch (e) {
     $("info").textContent = "Säätietoja ei saatu: " + e.message;
