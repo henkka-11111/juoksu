@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Juoksukeli</title>
+<style>
+:root{color-scheme:light dark}
+body{font-family:system-ui,sans-serif;max-width:28rem;margin:auto;padding:1rem;text-align:center}
+#temp{font-size:4rem;font-weight:800}
+.card{white-space:pre-line;font-size:1.25rem;border:2px solid #8886;border-radius:1rem;padding:1rem .5rem;margin:.75rem 0}
+.card:empty{display:none}
+small{opacity:.7}
+</style>
+</head>
+<body>
+<h1>🏃 Juoksukeli Hirvensalo</h1>
+<div id="temp">…</div>
+<div class="card" id="now"></div>
+<div class="card" id="light"></div>
+<div class="card" id="rain"></div>
+<div class="card" id="slip"></div>
+<p><small id="info"></small></p>
+<p><small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small></p>
+<script>
+const LAT = 60.41, LON = 22.21;
+const $ = id => document.getElementById(id);
+const clock = ms => new Date(ms).toLocaleTimeString("fi-FI", {hour: "2-digit", minute: "2-digit"});
+const rad = Math.PI / 180;
+function sun(ms) { // auringon korkeus asteina
+  const d = ms / 86400000 - 10957.5;
+  const g = (357.529 + 0.98560028 * d) * rad;
+  const L = (280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * rad;
+  const e = 23.439 * rad;
+  const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const H = (18.697374558 + 24.06570982441908 * d) * 15 * rad + LON * rad - ra;
+  return Math.asin(Math.sin(LAT * rad) * Math.sin(dec) +
+    Math.cos(LAT * rad) * Math.cos(dec) * Math.cos(H)) / rad;
+}
+// Valoisaa = aurinko enintään 6° horisontin alla (sisältää hämärän)
+function light() {
+  const now = Date.now(), isLight = t => sun(t) > -6, start = isLight(now);
+  let t = now;
+  while (t < now + 86400000 && isLight(t) === start) t += 60000;
+  if (t >= now + 86400000) return start ? "☀️ Valoisaa koko vuorokauden" : "🌙 Pimeää koko vuorokauden";
+  const min = Math.round((t - now) / 60000);
+  const left = Math.floor(min / 60) + " h " + (min % 60) + " min";
+  return start ? "☀️ Valoisaa vielä " + left + "\n(klo " + clock(t) + " asti)"
+    : "🌙 Nyt pimeää, valoisaa " + left + " päästä\n(klo " + clock(t) + ")\nOtsalamppu ja heijastin";
+}
+const describe = w => w >= 95 ? "⛈️ Ukkosta" : (w >= 71 && w <= 77) || w === 85 || w === 86 ? "🌨️ Lumisadetta"
+  : w >= 51 ? "🌧️ Sadetta" : w >= 45 ? "🌫️ Sumua" : w >= 3 ? "☁️ Pilvistä" : w >= 1 ? "⛅ Puolipilvistä" : "☀️ Selkeää";
+async function update() {
+  $("light").textContent = light();
+  try {
+    const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON +
+      "&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
+      "&hourly=precipitation,temperature_2m&past_hours=6&forecast_hours=13&wind_speed_unit=ms&timeformat=unixtime");
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const d = await res.json(), c = d.current, h = d.hourly, now = Date.now() / 1000;
+    $("temp").textContent = Math.round(c.temperature_2m) + " °C";
+    $("now").textContent = "Tuntuu kuin " + Math.round(c.apparent_temperature) + " °C\n" +
+      describe(c.weather_code) + "\n💨 " + Math.round(c.wind_speed_10m) + " m/s, puuskissa " +
+      Math.round(c.wind_gusts_10m) + " m/s";
+    // Tuntiarvon sademäärä kertyy kellonaikaa edeltävältä tunnilta
+    const i = h.time.findIndex((t, i) => t > now && h.precipitation[i] >= 0.1);
+    $("rain").textContent = c.precipitation > 0 || c.weather_code >= 51 ? "☔ Sataa nyt"
+      : i < 0 ? "🌂 Ei sadetta lähimpään 12 tuntiin"
+      : "☔ Sadetta noin klo " + clock(Math.max(h.time[i] - 3600, now) * 1000) + " alkaen";
+    const past = h.time.map((t, i) => i).filter(i => h.time[i] <= now);
+    const wet = past.some(i => h.precipitation[i] > 0) || c.precipitation > 0;
+    const cold = c.temperature_2m <= 1 && c.temperature_2m >= -8;
+    const thaw = past.some(i => h.temperature_2m[i] > 0) && c.temperature_2m <= 0;
+    $("slip").textContent = thaw || (cold && wet) ? "⚠️ Voi olla liukasta: harkitse nastakenkiä" : "";
+    $("info").textContent = "Päivitetty " + clock(Date.now());
+  } catch (e) {
+    $("info").textContent = "Säätietoja ei saatu: " + e.message;
+  }
+}
+update();
+setInterval(update, 600000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) update(); });
+</script>
+</body>
+</html>
