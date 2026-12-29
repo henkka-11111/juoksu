@@ -13,8 +13,9 @@ html{background:#061326}
 body{font:500 1rem Barlow,system-ui,sans-serif;color:var(--ice);max-width:28rem;margin:auto;min-height:100vh;
 padding:calc(env(safe-area-inset-top) + 1rem) 1.1rem 2rem;background:linear-gradient(#14427a,#0b2447 30%,#061326 70%)}
 h1{font-size:1rem;font-weight:600;color:var(--mute)}
-#temp{font:italic 800 8.5rem/1 "Barlow Condensed",system-ui;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
-#sky{font-size:1.15rem}
+#temp{flex:none;font:italic 800 clamp(5rem,30vw,7.5rem)/1 "Barlow Condensed",system-ui;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.hero{display:flex;align-items:center;gap:1rem}
+#sky{flex:1;min-width:0;font-size:1.3rem;line-height:1.3;overflow-wrap:anywhere}
 #verdict{margin:.9rem 0;padding:.8rem 1rem;border-radius:.4rem 1.4rem;background:var(--c);color:#04101f;
 font:italic 800 1.7rem/1.1 "Barlow Condensed",system-ui;white-space:pre-line}
 #verdict:empty{display:none}
@@ -38,8 +39,7 @@ footer{margin-top:1.5rem;display:grid;gap:.3rem}
 </head>
 <body>
 <h1>Juoksukeli Hirvensalossa</h1>
-<div id="temp">…</div>
-<div id="sky"></div>
+<div class="hero"><div id="temp">…</div><div id="sky"></div></div>
 <div id="verdict"></div>
 <div class="stats">
 <div><b id="feel">–</b><span>tuntuu kuin</span></div>
@@ -56,7 +56,7 @@ footer{margin-top:1.5rem;display:grid;gap:.3rem}
 <footer>
 <small id="info"></small>
 <small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small>
-<small>Juoksu, versio 4 (29.12.2026)</small>
+<small>Juoksu, versio 5 (29.12.2026)</small>
 </footer>
 <script>
 const LAT = 60.41, LON = 22.21;
@@ -124,6 +124,7 @@ async function update() {
       : c.wind_gusts_10m >= 17 ? ["💨 Kovia puuskia, vältä metsää", "r"]
       : c.apparent_temperature <= -20 ? ["🥶 Kova pakkanen, harkitse sisätreeniä", "r"]
       : $("slip").textContent ? ["👟 Mene, mutta varo liukkautta", "y"]
+      : c.temperature_2m > 23 ? ["🥵 Kuumaa, valitse viileämpi hetki ja juo vettä", "y"]
       : raining ? ["🌧️ Märkä keli, mutta mene silti!", "y"]
       : rainAt !== null && rainAt < now + 10800 ? ["⏱️ Mene nyt! Sade alkaa noin klo " + clock(Math.max(rainAt, now) * 1000), "y"]
       : ["✅ Hyvä keli, mene!", "g"];
@@ -136,7 +137,7 @@ async function update() {
       const ok = start >= now && hour >= 6 && hour < 22 &&
         h.precipitation[k] < 0.1 && h.weather_code[k] < 95 && !icy(h.weather_code[k]) &&
         h.wind_gusts_10m[k] < 17 && h.apparent_temperature[k] > -20;
-      return ok ? {start, end, lit, k, score: (lit ? 0 : 1000) + h.wind_speed_10m[k] + h.wind_gusts_10m[k] / 2} : null;
+      return ok ? {start, end, lit, k, score: (h.temperature_2m[k] > 23 ? 2000 + h.temperature_2m[k] * 10 : 0) + (lit ? 0 : 1000) + h.wind_speed_10m[k] + h.wind_gusts_10m[k] / 2} : null;
     }).filter(Boolean).sort((a, b) => a.score - b.score);
     // Kolme päivää: paras tunti kullekin (slots on jo paremmuusjärjestyksessä)
     $("best").innerHTML = [0, 1, 2].map(n => {
@@ -146,7 +147,7 @@ async function update() {
         : ["Sunnuntai", "Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai"][date.getDay()];
       const b = slots.find(x => new Date(x.start * 1000).toDateString() === date.toDateString());
       return '<div class="day"><span>' + name + "</span>" + (b
-        ? "<div><b>" + clock(b.start * 1000) + "–" + clock(b.end * 1000) + "</b><small>" + (b.lit ? "☀️ valoisaa" : "🌙 pimeää") +
+        ? "<div><b>" + clock(b.start * 1000) + "–" + clock(b.end * 1000) + "</b><small>" + (b.lit ? "☀️ valoisaa" : "🌙 pimeää") + (h.temperature_2m[b.k] > 23 ? " 🥵 kuumaa koko päivän" : "") +
           "</small></div><small>" + Math.round(h.temperature_2m[b.k]) + " °C<br>" + Math.round(h.wind_speed_10m[b.k]) + " m/s</small>"
         : "<small>ei sopivaa poutatuntia</small>") + "</div>";
     }).join("");
