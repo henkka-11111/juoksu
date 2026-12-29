@@ -34,11 +34,22 @@ h2{font:italic 800 1.5rem "Barlow Condensed",system-ui;margin:1.5rem 0 .3rem}
 .day{display:grid;grid-template-columns:5.5rem 1fr auto;align-items:center;gap:.5rem;padding:.65rem 0;border-top:1px solid var(--line)}
 .day b{font-size:1.7rem}
 .day small:last-child{text-align:right}
+header{display:flex;justify-content:space-between;align-items:center;gap:.5rem;height:1.2rem}
+button,input{font:600 .9rem Barlow,system-ui;color:var(--ice);background:#ffffff1f;border:0;border-radius:2rem;padding:.35rem .8rem;white-space:nowrap}
+dialog{margin:auto;width:min(22rem,90vw);border:1px solid var(--line);border-radius:1rem;padding:1.2rem;background:#0b2447;color:var(--ice)}
+dialog::backdrop{background:#000a}
+input{font-size:1.2rem;border-radius:.5rem}
+#result{white-space:pre-line;font-size:1.15rem;line-height:1.6;margin:1rem 0}
 footer{margin-top:1.5rem;display:grid;gap:.3rem}
 </style>
 </head>
 <body>
-<h1>Juoksukeli Hirvensalossa</h1>
+<header><h1>Juoksukeli Hirvensalossa</h1><button id="open">🕒 Tarkista aika</button></header>
+<dialog id="check">
+<label>Lähtö tänään klo <input type="time" id="time"></label>
+<div id="result"></div>
+<form method="dialog"><button>Sulje</button></form>
+</dialog>
 <div class="hero"><div id="temp">…</div><div id="sky"></div></div>
 <div id="verdict"></div>
 <div class="stats">
@@ -56,7 +67,7 @@ footer{margin-top:1.5rem;display:grid;gap:.3rem}
 <footer>
 <small id="info"></small>
 <small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small>
-<small>Juoksu, versio 5 (29.12.2026)</small>
+<small>Juoksu, versio 6 (29.12.2026)</small>
 </footer>
 <script>
 const LAT = 60.41, LON = 22.21;
@@ -87,6 +98,33 @@ function light() {
 }
 const describe = w => w >= 95 ? "⛈️ Ukkosta" : (w >= 71 && w <= 77) || w === 85 || w === 86 ? "🌨️ Lumisadetta"
   : w >= 51 ? "🌧️ Sadetta" : w >= 45 ? "🌫️ Sumua" : w >= 3 ? "☁️ Pilvistä" : w >= 1 ? "⛅ Puolipilvistä" : "☀️ Selkeää";
+let hourly = null;
+function check() {
+  const value = $("time").value, out = $("result");
+  if (!value) return void (out.textContent = "Valitse kellonaika.");
+  const [hh, mm] = value.split(":").map(Number);
+  const t = new Date().setHours(hh, mm, 0, 0) / 1000;
+  if (t < Date.now() / 1000 - 60) return void (out.textContent = "Aika on jo mennyt. Valitse myöhempi.");
+  if (!hourly) return void (out.textContent = "Säätietoja ei ole vielä saatu.");
+  const h = hourly;
+  // Hetkelliset arvot lähimmältä tasatunnilta, sade tunnilta jolle aika osuu
+  const k = h.time.reduce((best, x, i) => Math.abs(x - t) < Math.abs(h.time[best] - t) ? i : best, 0);
+  const r = h.time.findIndex(end => end > t);
+  const temp = h.temperature_2m[k];
+  out.textContent = describe(h.weather_code[k]) + ", " + Math.round(temp) + " °C" +
+    "\nTuntuu kuin " + Math.round(h.apparent_temperature[k]) + " °C" +
+    "\n💨 " + Math.round(h.wind_speed_10m[k]) + " m/s, puuskissa " + Math.round(h.wind_gusts_10m[k]) + " m/s" +
+    "\n" + (h.precipitation[r] >= 0.1 ? "☔ Sadetta luvassa" : "🌂 Poutaa") +
+    "\n" + (sun(t * 1000) > -6 ? "☀️ Valoisaa" : "🌙 Pimeää, ota heijastin ja valo") +
+    (temp > 23 ? "\n🥵 Kuumaa, juo vettä" : "");
+}
+$("open").onclick = () => {
+  const next = new Date(Date.now() + 3600000);
+  if (next.getDate() === new Date().getDate()) $("time").value = String(next.getHours()).padStart(2, "0") + ":00";
+  check();
+  $("check").showModal();
+};
+$("time").oninput = check;
 async function update() {
   $("light").textContent = light();
   // Päivänvalopalkki: tämän vuorokauden valoisa osuus
@@ -101,6 +139,7 @@ async function update() {
       "&hourly=precipitation,temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,apparent_temperature&past_hours=6&forecast_hours=73&wind_speed_unit=ms&timeformat=unixtime");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const d = await res.json(), c = d.current, h = d.hourly, now = Date.now() / 1000;
+    hourly = h;
     $("temp").textContent = Math.round(c.temperature_2m) + "°";
     $("sky").textContent = describe(c.weather_code);
     $("feel").textContent = Math.round(c.apparent_temperature) + "°";
