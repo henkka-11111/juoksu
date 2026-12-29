@@ -19,14 +19,15 @@ small{opacity:.7}
 <body>
 <h1>🏃 Juoksukeli Hirvensalo</h1>
 <div class="card" id="verdict"></div>
-<div class="card" id="best"></div>
 <div id="temp">…</div>
 <div class="card" id="now"></div>
 <div class="card" id="light"></div>
 <div class="card" id="rain"></div>
 <div class="card" id="slip"></div>
+<div class="card" id="best"></div>
 <p><small id="info"></small></p>
 <p><small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small></p>
+<p><small>Juoksu, versio 3 (29.12.2026)</small></p>
 <script>
 const LAT = 60.41, LON = 22.21;
 const $ = id => document.getElementById(id);
@@ -61,7 +62,7 @@ async function update() {
   try {
     const res = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + LAT + "&longitude=" + LON +
       "&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,wind_gusts_10m" +
-      "&hourly=precipitation,temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,apparent_temperature&past_hours=6&forecast_hours=25&wind_speed_unit=ms&timeformat=unixtime");
+      "&hourly=precipitation,temperature_2m,weather_code,wind_speed_10m,wind_gusts_10m,apparent_temperature&past_hours=6&forecast_hours=73&wind_speed_unit=ms&timeformat=unixtime");
     if (!res.ok) throw new Error("HTTP " + res.status);
     const d = await res.json(), c = d.current, h = d.hourly, now = Date.now() / 1000;
     $("temp").textContent = Math.round(c.temperature_2m) + " °C";
@@ -95,16 +96,23 @@ async function update() {
     const slots = h.time.map((end, k) => {
       const start = end - 3600, hour = new Date(start * 1000).getHours();
       const lit = sun(start * 1000) > -6 && sun(end * 1000) > -6;
-      const ok = start >= now && start < now + 86400 && hour >= 6 && hour < 22 &&
+      const ok = start >= now && hour >= 6 && hour < 22 &&
         h.precipitation[k] < 0.1 && h.weather_code[k] < 95 && !icy(h.weather_code[k]) &&
         h.wind_gusts_10m[k] < 17 && h.apparent_temperature[k] > -20;
       return ok ? {start, end, lit, k, score: (lit ? 0 : 1000) + h.wind_speed_10m[k] + h.wind_gusts_10m[k] / 2} : null;
     }).filter(Boolean).sort((a, b) => a.score - b.score);
-    const b = slots[0];
-    const day = t => new Date(t * 1000).getDate() === new Date().getDate() ? "tänään" : "huomenna";
-    $("best").textContent = b ? "⭐ Paras lenkki-ikkuna\n" + day(b.start) + " klo " + clock(b.start * 1000) + "–" + clock(b.end * 1000) +
-      "\n" + (b.lit ? "valoisaa" : "pimeää") + ", poutaa, " + Math.round(h.temperature_2m[b.k]) + " °C, tuuli " +
-      Math.round(h.wind_speed_10m[b.k]) + " m/s" : "Ei selvää poutaikkunaa lähimmän vuorokauden aikana";
+    // Kolme päivää: paras tunti kullekin (slots on jo paremmuusjärjestyksessä)
+    const lines = [0, 1, 2].map(n => {
+      const date = new Date();
+      date.setDate(date.getDate() + n);
+      const name = n === 0 ? "Tänään" : n === 1 ? "Huomenna"
+        : date.toLocaleDateString("fi-FI", {weekday: "long", day: "numeric", month: "numeric"});
+      const b = slots.find(x => new Date(x.start * 1000).toDateString() === date.toDateString());
+      return name + "\n" + (b ? "klo " + clock(b.start * 1000) + "–" + clock(b.end * 1000) + (b.lit ? " · valoisaa" : " · pimeää") +
+        "\n" + Math.round(h.temperature_2m[b.k]) + " °C, tuuli " + Math.round(h.wind_speed_10m[b.k]) + " m/s"
+        : "ei sopivaa poutatuntia");
+    });
+    $("best").textContent = "⭐ Parhaat lenkki-ikkunat\n\n" + lines.join("\n\n");
     $("info").textContent = "Päivitetty " + clock(Date.now());
   } catch (e) {
     $("info").textContent = "Säätietoja ei saatu: " + e.message;
