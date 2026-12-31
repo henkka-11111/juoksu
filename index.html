@@ -67,7 +67,7 @@ footer{margin-top:1.5rem;display:grid;gap:.3rem}
 <footer>
 <small id="info"></small>
 <small>Sää: Open-Meteo.com (CC BY 4.0). Ennuste on suuntaa-antava.</small>
-<small>Juoksu, versio 6 (29.12.2026)</small>
+<small>Juoksu, versio 7 (29.12.2026)</small>
 </footer>
 <script>
 const LAT = 60.41, LON = 22.21;
@@ -167,26 +167,33 @@ async function update() {
       : raining ? ["🌧️ Märkä keli, mutta mene silti!", "y"]
       : rainAt !== null && rainAt < now + 10800 ? ["⏱️ Mene nyt! Sade alkaa noin klo " + clock(Math.max(rainAt, now) * 1000), "y"]
       : ["✅ Hyvä keli, mene!", "g"];
-    $("verdict").textContent = text + (sun(Date.now()) > -6 ? "" : "\nOta heijastin ja valo");
+    // Viimeinen lähtö klo 20.30
+    const t = new Date(), mins = t.getHours() * 60 + t.getMinutes(), late = mins > 1230;
+    let shown = text;
+    if (cls === "g" && late) shown = "🌙 Tältä päivältä myöhä, katso huomisen ikkuna";
+    else if (cls === "g" && mins >= 1200) shown = "✅ Hyvä keli, vimppa lähtö 20.30!";
+    $("verdict").textContent = shown + (sun(Date.now()) > -6 ? "" : "\nOta heijastin ja valo");
     $("verdict").className = cls;
     // Paras tunti: pouta, klo 6–22, valoisa ensin ja sitten vähiten tuulta
     const slots = h.time.map((end, k) => {
       const start = end - 3600, hour = new Date(start * 1000).getHours();
       const lit = sun(start * 1000) > -6 && sun(end * 1000) > -6;
-      const ok = start >= now && hour >= 6 && hour < 22 &&
+      const ok = start >= now && hour >= 8 && hour <= 20 &&
         h.precipitation[k] < 0.1 && h.weather_code[k] < 95 && !icy(h.weather_code[k]) &&
         h.wind_gusts_10m[k] < 17 && h.apparent_temperature[k] > -20;
       return ok ? {start, end, lit, k, score: (h.temperature_2m[k] > 23 ? 2000 + h.temperature_2m[k] * 10 : 0) + (lit ? 0 : 1000) + h.wind_speed_10m[k] + h.wind_gusts_10m[k] / 2} : null;
     }).filter(Boolean).sort((a, b) => a.score - b.score);
     // Kolme päivää: paras tunti kullekin (slots on jo paremmuusjärjestyksessä)
-    $("best").innerHTML = [0, 1, 2].map(n => {
+    $("best").innerHTML = (late ? [1, 2, 3] : [0, 1, 2]).map(n => {
       const date = new Date();
       date.setDate(date.getDate() + n);
       const name = n === 0 ? "Tänään" : n === 1 ? "Huomenna"
         : ["Sunnuntai", "Maanantai", "Tiistai", "Keskiviikko", "Torstai", "Perjantai", "Lauantai"][date.getDay()];
       const b = slots.find(x => new Date(x.start * 1000).toDateString() === date.toDateString());
+      if (!b && n === 0 && mins >= 1140 && cls !== "r")
+        return '<div class="day"><span>Tänään</span><div><b>viim. 20.30</b><small>vimppa lähtöaika</small></div></div>';
       return '<div class="day"><span>' + name + "</span>" + (b
-        ? "<div><b>" + clock(b.start * 1000) + "–" + clock(b.end * 1000) + "</b><small>" + (b.lit ? "☀️ valoisaa" : "🌙 pimeää") + (h.temperature_2m[b.k] > 23 ? " 🥵 kuumaa koko päivän" : "") +
+        ? "<div><b>" + clock(b.start * 1000) + "–" + clock((new Date(b.start * 1000).getHours() === 20 ? b.start + 1800 : b.end) * 1000) + "</b><small>" + (b.lit ? "☀️ valoisaa" : "🌙 pimeää") + (h.temperature_2m[b.k] > 23 ? " 🥵 kuumaa koko päivän" : "") +
           "</small></div><small>" + Math.round(h.temperature_2m[b.k]) + " °C<br>" + Math.round(h.wind_speed_10m[b.k]) + " m/s</small>"
         : "<small>ei sopivaa poutatuntia</small>") + "</div>";
     }).join("");
